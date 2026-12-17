@@ -176,6 +176,8 @@ export const ENDPOINTS = {
     "M07",
   ),
   getTrade: e("getTrade", "GET", "/v1/trades/:id", true, "implemented", "M07"),
+  /* M70 (Burn The Chat) role-aware Ask screen: read-only, returns an OpenUI program and its facts. */
+  askTrade: e("askTrade", "POST", "/v1/trades/:id/ask", true, "implemented", "M70"),
   syncTrade: e("syncTrade", "POST", "/v1/trades/:id/sync", true, "implemented", "M07"),
   tradeAttestor: e("tradeAttestor", "GET", "/v1/trades/:id/attestor", true, "implemented", "M07"),
   tradeEvidence: e("tradeEvidence", "GET", "/v1/trades/:id/evidence", true, "implemented", "M07"),

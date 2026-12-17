@@ -1745,3 +1745,81 @@ textarea {
     animation: none;
   }
 }
+
+/* M70 Ask tab (Burn The Chat): OpenUI panels picked per role, figures from the trade projection. */
+.ask {
+  display: grid;
+  gap: var(--space-4);
+}
+.ask-form {
+  display: grid;
+  gap: var(--space-2);
+}
+.ask-examples {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.ask-examples legend {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  margin-bottom: var(--space-1);
+}
+.ask-mode {
+  margin: 0;
+  padding: var(--space-1-5) var(--space-2);
+  border-radius: var(--radius-control);
+  border-left: 4px solid var(--status-unknown);
+  background: var(--tint-unknown);
+}
+.ask-mode--live {
+  border-left-color: var(--status-positive);
+  background: var(--tint-positive);
+}
+.ask-answer {
+  display: grid;
+  gap: var(--space-3);
+}
+.ask-block {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--surface-panel);
+  padding: var(--space-3);
+}
+.ask-block h4 {
+  margin: 0 0 var(--space-1-5);
+}
+.ask-block p {
+  margin: 0 0 var(--space-1);
+}
+.ask-block p:last-child {
+  margin-bottom: 0;
+}
+.ask-next {
+  border-left: 4px solid var(--status-warning);
+}
+.ask-note {
+  margin: 0;
+  padding: var(--space-1-5) var(--space-2);
+  border-left: 4px solid var(--border-default);
+  background: var(--tint-neutral);
+  border-radius: var(--radius-control);
+}
+.ask-note--warn {
+  border-left-color: var(--status-warning);
+  background: var(--tint-warning);
+}
+.ask-note--ok {
+  border-left-color: var(--status-positive);
+  background: var(--tint-positive);
+}
+.ask-mark {
+  display: inline-block;
+  min-width: 5.5em;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+.ask-mark--done {
+  color: var(--text-primary);
+  font-weight: 600;
+}

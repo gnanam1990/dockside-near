@@ -1,0 +1,51 @@
+# ADR-0033 — Role-aware Ask screens with OpenUI
+
+- Decision status: accepted
+- Date: 2026-12-17
+- Affected IDs: M70 (Burn The Chat entry); `POST /v1/trades/:id/ask`; the trade workspace's new Ask tab
+- Relates to: ADR-0008 (web UI shell), ADR-0032 (trade-document visual system)
+
+## Context
+
+Dockside has four people on one trade (buyer approver, supplier signer, named inspector, risk resolver), and each
+needs a different answer to the same question. The trade workspace already shows everything, but across seven tabs.
+The OpenUI "Burn The Chat" buildathon asks for generative UI that does real work. Dockside moves money, so the
+generated part must not be able to compute a figure, claim a payment or press a button.
+
+## Decision
+
+1. **A shared, renderer-free spec in `packages/ask`.** Eight components (`RoleSummary`, `ReleaseStatus`,
+   `InspectionResult`, `PaymentTimeline`, `HoldNotice`, `AmountCard`, `NextStep`, `Note`) under one `Answer` root,
+   defined with `@openuidev/lang-core`. The API uses it for the prompt and the parser; the web app reuses the same
+   zod schemas with React renderers (`@openuidev/react-lang`).
+2. **Facts by code, references by the program.** `buildFacts` turns the existing trade projection
+   (`tradeProjection`) into facts: role, amount, release blockers and intent state, inspection, holds, a payment
+   timeline and the role's next steps. A program refers to them by id only.
+3. **Role from the session.** The route takes the role from `relationsOf(ctx, terms)`, in a fixed order. The
+   question cannot change it, and next steps are computed per role.
+4. **No actions.** The library declares none. `NextStep` renders a link to an existing tab. The validator rejects
+   any action or expression.
+5. **JSON, not a stream, in version 1.** The route table returns JSON, so the route answers
+   `{mode, reason, intent, role, program, facts, factsDigest}` and the client renders with `isStreaming={false}`.
+6. **Replay by default, live by opt-in.** Without `DOCKSIDE_ASK_MODEL_API_KEY` and `DOCKSIDE_ASK_MODEL_NAME` every
+   answer is the code-built program. With them, the API calls an OpenAI-compatible endpoint once, validates the
+   program with `createParser` plus Dockside's own fail-closed checks, and falls back to the code-built program on
+   any failure. Each principal has six live calls a minute, and the process sixty.
+
+## Alternatives considered
+
+- **Chat answers in text.** Rejected: text can state a wrong amount or "paid", and it does not show the evidence.
+- **Let the model write figures and labels.** Rejected: every number in Dockside must come from the contract or the
+  journals. The model's own text is limited to a title and one note in plain English letters, with no digits, links or
+  payment-outcome claim before the contract confirms one.
+- **Generated buttons that open signing steps.** Rejected for version 1: a link to the existing tab gives the same
+  path with no new action surface.
+- **Streaming over SSE.** Deferred: it needs a new non-JSON route type in the API router.
+
+## Consequences
+
+- One more workspace package (`@dockside/ask`) and two OpenUI dependencies, pinned at 1.3.0. lang-core's install
+  script is ignored; its runtime telemetry is opt-in and never enabled.
+- The web bundle grows by the OpenUI runtime.
+- A model outage or a bad program degrades to the replay screen, which is labelled as replay.
+- Live mode has been tested only against a fake provider.

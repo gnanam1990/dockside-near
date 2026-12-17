@@ -1,0 +1,17 @@
+{
+  "name": "@dockside/ask",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Dockside role-aware Ask screens: the OpenUI component spec, the code-built replay program, the model prompt and the validator (Burn The Chat)",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@openuidev/lang-core": "1.3.0",
+    "zod": "4.6.7"
+  }
+}

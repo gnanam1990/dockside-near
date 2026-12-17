@@ -15,6 +15,7 @@
     "dockside-verify-export": "./dist/cli/verify-export.js"
   },
   "dependencies": {
+    "@dockside/ask": "workspace:*",
     "@dockside/authority": "workspace:*",
     "@dockside/core": "workspace:*",
     "@dockside/evidence": "workspace:*",

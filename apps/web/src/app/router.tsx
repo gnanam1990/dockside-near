@@ -87,6 +87,7 @@ export const TRADE_TABS = [
   "payout",
   "refund",
   "timeline",
+  "ask",
 ] as const;
 export type TradeTab = (typeof TRADE_TABS)[number];
 

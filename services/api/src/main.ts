@@ -15,7 +15,14 @@ import {
 import { BlockedOneClickAdapter, OneClickClient } from "@dockside/payout";
 import { ReleaseService } from "@dockside/release";
 import { Database } from "@dockside/store";
-import { type CashOutModule, createApp, type ExportKeySigner, enrollExportKey, hardenServer } from "./app.js";
+import {
+  askConfigFromEnv,
+  type CashOutModule,
+  createApp,
+  type ExportKeySigner,
+  enrollExportKey,
+  hardenServer,
+} from "./app.js";
 import type { TradeModules } from "./trades.js";
 
 /**
@@ -192,6 +199,8 @@ async function main(): Promise<void> {
   const chain = chainAdapter(config);
   const cashOut = cashOutModule(config);
   const signer = await exportSigner(config, db);
+  // Ask screens (M70): live only with DOCKSIDE_ASK_MODEL_API_KEY and DOCKSIDE_ASK_MODEL_NAME, else replay.
+  const ask = askConfigFromEnv(process.env);
   const log = (line: Record<string, unknown>) => process.stdout.write(`${JSON.stringify(line)}\n`);
   const server = hardenServer(
     createServer(
@@ -206,6 +215,7 @@ async function main(): Promise<void> {
         ...(chain ? { chain } : {}),
         ...(signer ? { exportSigner: signer } : {}),
         ...(cashOut ? { cashOut } : {}),
+        ...(ask ? { ask } : {}),
         oneClick: new BlockedOneClickAdapter(),
       }),
     ),

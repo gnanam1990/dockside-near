@@ -23,6 +23,9 @@
       "path": "packages/journal"
     },
     {
+      "path": "packages/ask"
+    },
+    {
       "path": "services/api"
     },
     {

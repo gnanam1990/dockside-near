@@ -17,6 +17,7 @@ import {
 import { AuditLog, type Database, isUniqueViolation, loadMigrations, type SqlValue } from "@dockside/store";
 import { z } from "zod";
 import type { NearRpc } from "@dockside/near";
+import type { AskModelConfig } from "./ask.js";
 import { assetRoutes } from "./assets.js";
 import { type CashOutModule, cashOutRoutes } from "./cash-out.js";
 import { type ExportKeySigner, exportKeyList } from "./export-signing.js";
@@ -37,6 +38,7 @@ export {
   revokeExportKey,
   signAuditExport,
 } from "./export-signing.js";
+export { type AskModelConfig, askConfigFromEnv } from "./ask.js";
 export { nearLinkMessage, normaliseWalletSignature } from "./near-accounts.js";
 export { claimPolicyOwnership, RETENTION_LIMITS } from "./settings.js";
 export {
@@ -71,6 +73,11 @@ export interface AppDeps {
    * NOT_FOUND "no such endpoint" with reason TRADE_MODULES_NOT_CONFIGURED.
    */
   readonly modules?: TradeModules;
+  /**
+   * Ask screens (M70): an OpenAI-compatible model that picks and orders OpenUI components.
+   * Absent: every answer is the code-built replay program and nothing leaves the process.
+   */
+  readonly ask?: AskModelConfig;
   /** Request limiter; one per process by default (M09). */
   readonly limiter?: RateLimiter;
   /**

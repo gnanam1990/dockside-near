@@ -41,6 +41,9 @@
       ],
       "@dockside/hosted": [
         "services/hosted/src/index.ts"
+      ],
+      "@dockside/ask": [
+        "packages/ask/src/index.ts"
       ]
     },
     "allowImportingTsExtensions": false,
