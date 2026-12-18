@@ -53,3 +53,21 @@ generated part must not be able to compute a figure, claim a payment or press a 
 - The web bundle grows by the OpenUI runtime.
 - A model outage or a bad program degrades to the replay screen, which is labelled as replay.
 - Live mode has been tested only against a fake provider.
+
+## Update 2026-12-18: answer-first placement
+
+- **Decision.** The `Answer` renderer places blocks; the program still chooses them. A navy answer head (the harbour
+  rail's colour, the screen's one deep block) holds the title, the viewer's role and one release state taken from the
+  facts (paid, frozen, blocked with a count, or not paid with nothing blocking). Any `Note` sits directly under it.
+  Record blocks (`ReleaseStatus`, `PaymentTimeline`, `HoldNotice`) take an 8-column main column and fact blocks
+  (`NextStep`, `AmountCard`, `InspectionResult`, `RoleSummary`) a 4-column side column; with only fact blocks they
+  share one row at one height. A container query on the tab, not the viewport, decides the columns. The program's order
+  is kept inside each group, and nothing is added to or dropped from it.
+- **States.** A skeleton shaped like the answer while the API works (`aria-busy`), a one-line empty state, and on a
+  failed request an alert with a retry that keeps the last good answer visible and marked as such. Replay is a neutral
+  outline badge with its reason, never the action colour.
+- **Alternatives.** Keeping the program's single-column order (rejected: the verdict sat below the fold and the
+  wide screen was half empty); letting the model choose columns (rejected: layout is not a fact and adds nothing to
+  validate).
+- **Consequences.** The release-state badge is host text computed from the facts, like every other figure. Screens
+  in `docs/ui/before` and `docs/ui/after` (synthetic trade, replay mode) record the change.

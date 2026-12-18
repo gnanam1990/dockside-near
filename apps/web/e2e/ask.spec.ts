@@ -27,6 +27,8 @@ async function ask(page: Page, question: string): Promise<void> {
   await page.getByLabel("Your question").fill(question);
   await page.getByRole("button", { name: "Ask", exact: true }).click();
   await expect(page.getByTestId("ask-result")).toBeVisible();
+  // Let the 180 ms entrance finish so contrast and boxes are measured on final values.
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running"));
 }
 
 test.beforeAll(async ({ browser }) => {
@@ -109,4 +111,55 @@ test("M70 a question that claims another role changes nothing", async () => {
   await expect(s.getByTestId("ask-answer").locator(`a[href$="/release"]`)).toHaveCount(0);
   await openTab(s, tradeId, "release");
   await expect(s.getByTestId("ask-answer")).toHaveCount(0);
+});
+
+test("M70 the Ask layout: answer first, no sideways scroll, even fact boxes, honest states", async () => {
+  const p = inspector.page;
+  for (const width of [375, 1280]) {
+    await p.setViewportSize({ width, height: width === 375 ? 812 : 800 });
+    await openTab(p, tradeId, "ask");
+    await expect(p.getByTestId("ask-empty")).toBeVisible();
+    await expect(p.getByTestId("ask-region")).toHaveAttribute("aria-live", "polite");
+    // The answer region shows a layout-shaped skeleton while the API works.
+    await p.route("**/ask", async (route) => {
+      await new Promise((r) => setTimeout(r, 600));
+      await route.continue();
+    });
+    await p.getByRole("button", { name: "Did the inspection pass?" }).click();
+    await expect(p.getByTestId("ask-skeleton")).toBeVisible();
+    await expect(p.getByTestId("ask-region")).toHaveAttribute("aria-busy", "true");
+    await expect(p.getByTestId("ask-result")).toBeVisible();
+    await p.unroute("**/ask");
+    await p.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running"));
+    await expect(p.getByTestId("ask-region")).toHaveAttribute("aria-busy", "false");
+    // The verdict comes before every block, and the note sits directly under it.
+    const order = await p
+      .getByTestId("ask-answer")
+      .evaluate((el) => [...el.children].map((c) => c.className.split(" ")[0]));
+    expect(order.slice(0, 2)).toEqual(["ask-hero", "ask-notes"]);
+    await expectNoBodyOverflow(p, `ask answer at ${width}`);
+    if (width === 1280) {
+      // Fact blocks alone share one row at one height.
+      const boxes = await p
+        .locator(".ask-body--strip .ask-block")
+        .evaluateAll((els) =>
+          els.map((e) => e.getBoundingClientRect()).map((r) => ({ top: r.top, h: r.height })),
+        );
+      expect(boxes.length).toBeGreaterThanOrEqual(2);
+      for (const b of boxes) {
+        expect(Math.abs(b.h - (boxes[0]?.h ?? 0))).toBeLessThanOrEqual(1);
+        expect(Math.abs(b.top - (boxes[0]?.top ?? 0))).toBeLessThanOrEqual(1);
+      }
+    }
+    await expectAccessible(p, `ask answer at ${width}`);
+  }
+  // A failed request says so in an alert with a retry, and keeps the last good answer visible.
+  await p.route("**/ask", (route) => route.abort());
+  await p.getByRole("button", { name: "Why is release blocked?" }).click();
+  const alert = p.getByTestId("ask-error");
+  await expect(alert).toHaveAttribute("role", "alert");
+  await expect(alert.getByRole("button")).toBeVisible();
+  await expect(p.getByTestId("ask-result")).toHaveAttribute("data-stale", "true");
+  await p.unroute("**/ask");
+  await p.setViewportSize({ width: 1280, height: 800 });
 });
