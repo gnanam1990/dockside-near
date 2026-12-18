@@ -195,10 +195,12 @@ references such as `ReleaseStatus("release")`; the browser looks every figure, s
   shown masked (`acct_…`, the audit export's mask).
 - The server checks every program with OpenUI's `createParser` and then fails closed: unknown components, ids or
   next steps, actions, `Query`/`Mutation`/`$state`, repeats, and size limits (12,000 characters, 40 nodes, depth 6).
-  The model's own text (one title, one note) must be plain English letters and basic punctuation, with no digits,
-  links, domains or markup, and before the contract confirms a payment it may not say paid, sent, received,
-  released, settled, refunded, approved or signed, or use the green tone. A failed program is replaced by the
-  code-built one.
+  Before parsing, it refuses programs with more than 60 statements or whose references expand past 120 (cycles
+  included), so a short program cannot make the parser copy a reference millions of times.
+  The model writes no text of its own: the title and the note must each match, exactly, one of the fixed sentences
+  the code writes for this role and these facts, and the note must belong to the title's own screen. Programs with a
+  code fence or a name defined twice are refused. Before the contract confirms a payment, it may not use the green
+  tone. A failed program is replaced by the code-built one.
 - The model gets the role, reference ids, reason and blocker codes and states only: no amounts, accounts, principal
   ids or free text. The question is fenced as `<untrusted>`.
 - **Replay mode needs no key** and is the default. Every replay answer is labelled "Replay" with its reason.

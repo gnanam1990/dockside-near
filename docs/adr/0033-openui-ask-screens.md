@@ -39,8 +39,9 @@ generated part must not be able to compute a figure, claim a payment or press a 
 
 - **Chat answers in text.** Rejected: text can state a wrong amount or "paid", and it does not show the evidence.
 - **Let the model write figures and labels.** Rejected: every number in Dockside must come from the contract or the
-  journals. The model's own text is limited to a title and one note in plain English letters, with no digits, links or
-  payment-outcome claim before the contract confirms one.
+  journals. The model writes no text at all: the title and the note must each be copied exactly from the fixed
+  sentences the code writes for this role and these facts (`allowedText`). A word filter was not enough: "The supplier
+  has the money." has no forbidden word, digit or link, yet states a payment the contract never confirmed.
 - **Generated buttons that open signing steps.** Rejected for version 1: a link to the existing tab gives the same
   path with no new action surface.
 - **Streaming over SSE.** Deferred: it needs a new non-JSON route type in the API router.

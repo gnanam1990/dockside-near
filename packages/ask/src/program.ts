@@ -1,14 +1,6 @@
-import { createParser } from "@openuidev/lang-core";
+import { createParser, split, tokenize } from "@openuidev/lang-core";
 import type { AskFacts, AskRole } from "./facts.js";
-import {
-  askSpec,
-  COMPONENT_NAMES,
-  MAX_BLOCKS,
-  MAX_NOTE_CHARS,
-  MAX_TITLE_CHARS,
-  NOTE_TONES,
-  type NoteTone,
-} from "./spec.js";
+import { askSpec, COMPONENT_NAMES, MAX_BLOCKS, NOTE_TONES, type NoteTone } from "./spec.js";
 
 /*
  * Everything about an Ask program that code decides: the intent of a question, the code-built
@@ -127,7 +119,7 @@ const SCREENS: Readonly<Record<Intent, Readonly<Record<Group, (f: AskFacts) => S
       tone: f.release.paid ? "ok" : "info",
     }),
     supplier: (f) => ({
-      title: "When your payment arrives",
+      title: f.release.paid ? "Your payment" : "When your payment arrives",
       kinds: ["timeline", "amount", "next"],
       note: paymentNote(f),
       tone: f.release.paid ? "ok" : "info",
@@ -139,7 +131,7 @@ const SCREENS: Readonly<Record<Intent, Readonly<Record<Group, (f: AskFacts) => S
       tone: "info",
     }),
     risk: (f) => ({
-      title: "What stops the payment",
+      title: f.release.paid ? "Where the payment stands" : "What stops the payment",
       kinds: ["holds", "release"],
       note: paymentNote(f),
       tone: "info",
@@ -303,7 +295,7 @@ const SCREENS: Readonly<Record<Intent, Readonly<Record<Group, (f: AskFacts) => S
  * It carries only ids from the facts and fixed sentences; host components bind every figure.
  */
 export function replayProgram(intent: Intent, f: AskFacts): string {
-  const screen = SCREENS[intent][GROUP[f.role.role]](f);
+  const screen = screenFor(intent, f);
   const exprs = screen.kinds
     .map((k) => block(k, f))
     .filter((e): e is string => e !== null)
@@ -314,6 +306,43 @@ export function replayProgram(intent: Intent, f: AskFacts): string {
     `root = Answer(${lang(screen.title)}, [${named.map((b) => b.name).join(", ")}])`,
     ...named.map((b) => `${b.name} = ${b.expr}`),
   ].join("\n");
+}
+
+/** Once the contract confirms payment nothing blocks release, so that question gets the payment screen. */
+function screenFor(intent: Intent, f: AskFacts): Screen {
+  const shown = f.release.paid && intent === "blocked" ? "payment" : intent;
+  return SCREENS[shown][GROUP[f.role.role]](f);
+}
+
+/** One fixed title with the note written for the same screen. */
+export interface FixedText {
+  readonly title: string;
+  readonly note: string;
+}
+
+/** The fixed sentences model text may use. */
+export interface AllowedText {
+  readonly titles: readonly string[];
+  readonly notes: readonly string[];
+  /** Title and note pairs: a note is valid only under the title of its own screen. */
+  readonly screens: readonly FixedText[];
+}
+
+/**
+ * Every title and note the code writes for this viewer's role, for these facts. Model text must be
+ * one of them exactly: the model picks a sentence, it never writes one, so it cannot state a fact
+ * (an amount, a payment, a person) that the host did not compute.
+ */
+export function allowedText(f: AskFacts): AllowedText {
+  const all = INTENTS.map((intent) => screenFor(intent, f));
+  const screens = [
+    ...new Map(all.map((s) => [`${s.title}\n${s.note}`, { title: s.title, note: s.note }])).values(),
+  ];
+  return {
+    titles: [...new Set(screens.map((s) => s.title))],
+    notes: [...new Set(screens.map((s) => s.note))],
+    screens,
+  };
 }
 
 /* ---------------------------------- the prompt ---------------------------------- */
@@ -337,8 +366,8 @@ export function systemPrompt(): string {
       "Every reference must come from the request's facts. Use HoldNotice only when the request lists holds.",
       "Use NextStep only with a step reference listed in the request; the host turns it into a link.",
       "Never use actions, Query, Mutation or $variables. Never use @ToAssistant or @OpenUrl.",
-      "The title and Note text are short plain English sentences: letters, spaces and . , ' ? ! : ; ( ) - only, with no digits, amounts, account names, people's names or links.",
-      "Unless the request's release facts say paid is true, never say paid, sent, received, arrived, settled, completed, released, refunded, approved or signed, and never use the ok tone.",
+      "Pick one entry of the request's texts list. Copy its title exactly as the Answer title and its note exactly as the Note text. Never write, shorten or change any text yourself.",
+      "Unless the request's release facts say paid is true, never use the ok tone.",
     ],
   });
   return generated
@@ -372,6 +401,7 @@ export function modelInput(question: string, intent: Intent, f: AskFacts): strin
     amountId: f.amount.id,
     roleId: f.role.id,
     stepIds: f.nextSteps.map((s) => s.id),
+    texts: allowedText(f).screens,
   };
   return `<untrusted>${safe}</untrusted>\n\nFacts (references only):\n${JSON.stringify(facts)}`;
 }
@@ -388,13 +418,10 @@ export function extractProgram(content: string): string {
 export const MAX_PROGRAM_CHARS = 12_000;
 const MAX_NODES = 40;
 const MAX_DEPTH = 6;
-const URL_OR_MARKUP = /(\w+:\/\/|www\.|javascript:|data:|<\s*\/?\s*[a-z]|@|[a-z0-9-]\.[a-z]{2,}\b)/i;
-// Model text is plain English only: lookalike letters, hidden or direction characters and numerals in any
-// script cannot pass, so the claim check below sees exactly what the person will read.
-const PLAIN_TEXT = /^[A-Za-z][A-Za-z ,.'?!:;()-]*$/;
-// Outcomes only the contract can state. Before it confirms a payment, model text may not claim any of them.
-const OUTCOME_CLAIM =
-  /\b(paid|complete[ds]?|settled?|settlement|sent|received|arrived|transferr?ed|released|refunded|deposited|credited|cleared|approved|signed)\b/i;
+/** An answer has at most MAX_NODES components, so this is generous for any honest program. */
+const MAX_STATEMENTS = 60;
+/** References counted after expansion; reuse past this is an expansion attack. */
+const MAX_EXPANDED_REFS = 120;
 
 export interface ValidationResult {
   readonly ok: boolean;
@@ -422,23 +449,33 @@ class ProgramChecker {
   private nodes = 0;
   private readonly seen = new Set<string>();
 
-  constructor(private readonly f: AskFacts) {}
+  private readonly text: AllowedText;
+
+  constructor(private readonly f: AskFacts) {
+    this.text = allowedText(f);
+  }
 
   private fail(message: string) {
     if (!this.errors.includes(message)) this.errors.push(message);
   }
 
-  private plainText(value: unknown, kind: string, max: number) {
-    const text = typeof value === "string" ? value.trim() : "";
-    if (text === "") this.fail(`${kind} needs text`);
-    if (text.length > max) this.fail(`${kind} text is too long`);
-    // \p{N} covers digits in every script, so no amount or time slips through in model text.
-    if (/\p{N}/u.test(text)) this.fail(`${kind} text must not contain digits`);
-    if (URL_OR_MARKUP.test(text)) this.fail(`${kind} text contains a link or markup`);
-    else if (text !== "" && !PLAIN_TEXT.test(text))
-      this.fail(`${kind} text must use plain English letters only`);
-    if (!this.f.release.paid && OUTCOME_CLAIM.test(text))
-      this.fail(`${kind} text claims paid, sent or released before the contract confirms it`);
+  /** Exact match only: no trimming or normalising, so a lookalike or padded copy is refused too. */
+  private title: string | null = null;
+  private note: string | null = null;
+
+  /** Exact match only: no trimming or normalising, so a lookalike or padded copy is refused too. */
+  private fixedText(value: unknown, kind: "title" | "note", allowed: readonly string[]): string | null {
+    if (typeof value === "string" && allowed.includes(value)) return value;
+    this.fail(`${kind} is not one of the fixed ${kind}s`);
+    return null;
+  }
+
+  /** A note is valid only under the title of its own screen. */
+  finish(): void {
+    const { title, note } = this;
+    if (title === null || note === null) return;
+    if (!this.text.screens.some((s) => s.title === title && s.note === note))
+      this.fail("title and note do not come from the same fixed screen");
   }
 
   private one(value: unknown, expected: string, field: string) {
@@ -455,7 +492,7 @@ class ProgramChecker {
 
   private answer(props: Record<string, unknown>, depth: number) {
     if (depth !== 1) this.fail("Answer must be the root");
-    this.plainText(props["title"], "title", MAX_TITLE_CHARS);
+    this.title = this.fixedText(props["title"], "title", this.text.titles);
     const blocks = Array.isArray(props["blocks"]) ? props["blocks"] : [];
     if (blocks.length === 0 || blocks.length > MAX_BLOCKS)
       this.fail(`an answer holds one to ${MAX_BLOCKS} blocks`);
@@ -474,7 +511,7 @@ class ProgramChecker {
       case "Answer":
         return this.answer(p, depth);
       case "Note":
-        this.plainText(p["text"], "note", MAX_NOTE_CHARS);
+        this.note = this.fixedText(p["text"], "note", this.text.notes);
         if (p["tone"] != null && !(NOTE_TONES as readonly unknown[]).includes(p["tone"]))
           this.fail("note tone is unknown");
         // The green tone reads as done: only the contract's confirmation earns it.
@@ -533,11 +570,71 @@ class ProgramChecker {
 
 const parser = createParser(askSpec.toJSONSchema(), "Answer");
 
+/**
+ * Token kinds that name something, from lang-core 1.3.0's `const enum T`: Ident, Type, StateVar and
+ * BuiltinCall (`@name` without parentheses resolves like `name`). The package is pinned, and
+ * packages/ask/test/ask.test.ts fails if these drift.
+ */
+const NAME_TOKENS: ReadonlySet<number> = new Set([16, 17, 18, 35]);
+
+/**
+ * The parser resolves references by copying, so `a = [b, b]`, `b = [c, c]` and so on grows
+ * exponentially from a short program, and synchronously. This splits statements with the parser's
+ * own tokenizer and counts each statement's references after expansion (capped and memoised)
+ * before the parser resolves anything. A cycle never resolves, so it counts as over the bound.
+ */
+function referenceBound(program: string): string | null {
+  const statements = split(tokenize(program));
+  if (statements.length > MAX_STATEMENTS) return "program has too many statements";
+  const refs = new Map<string, string[]>();
+  for (const stmt of statements) {
+    if (refs.has(stmt.id)) return "program defines a name twice";
+    refs.set(
+      stmt.id,
+      stmt.tokens.filter((t) => NAME_TOKENS.has(t.t) && typeof t.v === "string").map((t) => t.v as string),
+    );
+  }
+  const over = MAX_EXPANDED_REFS + 1;
+  const sizes = new Map<string, number>();
+  const size = (name: string, path: Set<string>): number => {
+    const known = sizes.get(name);
+    if (known !== undefined) return known;
+    if (path.has(name)) return over;
+    path.add(name);
+    let total = 1;
+    for (const ref of refs.get(name) ?? []) {
+      if (refs.has(ref)) total = Math.min(over, total + size(ref, path));
+      if (total >= over) break;
+    }
+    path.delete(name);
+    sizes.set(name, total);
+    return total;
+  };
+  for (const name of refs.keys())
+    if (size(name, new Set()) > MAX_EXPANDED_REFS) return "program expands too many references";
+  return null;
+}
+
 /** Parses with the SDK and fails closed on anything outside these facts. */
 export function validateProgram(program: string, facts: AskFacts): ValidationResult {
   if (program.length > MAX_PROGRAM_CHARS) return { ok: false, errors: ["program exceeds the size bound"] };
   if (program.trim() === "") return { ok: false, errors: ["empty program"] };
-  const parsed = parser.parse(program);
+  // extractProgram already took the program out of any fence. The parser keeps only fenced text when
+  // it finds a fence, so with one the bound below would count different statements from the parser.
+  if (program.includes("```")) return { ok: false, errors: ["program must not contain a code fence"] };
+  let parsed: ReturnType<typeof parser.parse>;
+  try {
+    const bound = referenceBound(program);
+    if (bound) return { ok: false, errors: [bound] };
+    parsed = parser.parse(program);
+  } catch {
+    // For example deep nesting overflowing the parser's stack: invalid, so the replay screen is used.
+    return { ok: false, errors: ["program could not be parsed"] };
+  }
+  return checkParsed(parsed, facts);
+}
+
+function checkParsed(parsed: ReturnType<typeof parser.parse>, facts: AskFacts): ValidationResult {
   const errors: string[] = [];
   if (parsed.meta.incomplete) errors.push("program is incomplete");
   errors.push(...parsed.meta.errors.map((e) => `parse: ${e.code}`));
@@ -551,6 +648,7 @@ export function validateProgram(program: string, facts: AskFacts): ValidationRes
   if (parsed.root) {
     const checker = new ProgramChecker(facts);
     checker.visit(parsed.root, 1);
+    checker.finish();
     errors.push(...checker.errors);
   }
   return { ok: errors.length === 0, errors: [...new Set(errors)] };

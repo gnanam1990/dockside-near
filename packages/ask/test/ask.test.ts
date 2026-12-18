@@ -3,14 +3,17 @@
  * the trade projection, the code-built replay program for each role, the model prompt and the
  * validator that fails closed on anything outside the facts.
  */
-import { createParser } from "@openuidev/lang-core";
+import { createParser, tokenize } from "@openuidev/lang-core";
 import { describe, expect, it } from "vitest";
 import {
   type AskFacts,
+  allowedText,
   amountCardProps,
   askSpec,
   buildFacts,
   classifyIntent,
+  extractProgram,
+  INTENTS,
   holdNoticeProps,
   modelInput,
   nextStepProps,
@@ -22,6 +25,9 @@ import {
 } from "../src/index.js";
 
 const TRADE = `trd_${"a".repeat(32)}`;
+const SUPPLIER_NOTE = "The payment moves only after every condition holds and the buyer signs.";
+const PAID_NOTE = "The contract confirmed this payment.";
+const UNPAID_NOTE = "No payment is confirmed yet. Dockside shows one only after the contract confirms it.";
 const HOLD = `hld_${"b".repeat(32)}`;
 
 /** A projection like GET /v1/trades/:id serves before the buyer approves (synthetic values). */
@@ -226,11 +232,12 @@ describe("replay: the same question gives each role a different screen", () => {
 
 describe("validator: fails closed on anything outside the facts", () => {
   const f: AskFacts = facts(["SUPPLIER"]);
-  const ok = (body: string, title = "Your payment") =>
-    `root = Answer(${JSON.stringify(title)}, [a, n])\na = ${body}\nn = Note("Read this first.", "info")`;
+  // Both sentences come from the supplier's fixed templates in code.
+  const ok = (body: string, title = "Your next step as the supplier") =>
+    `root = Answer(${JSON.stringify(title)}, [a, n])\na = ${body}\nn = Note(${JSON.stringify(SUPPLIER_NOTE)}, "info")`;
   const errorsOf = (p: string, x: AskFacts = f) => validateProgram(p, x).errors.join("; ");
   const note2 = (text: string, tone = "info") =>
-    `root = Answer("Your payment", [a, n])\na = AmountCard("amount")\nn = Note(${JSON.stringify(text)}, "${tone}")`;
+    `root = Answer(${JSON.stringify(text === PAID_NOTE ? "Your payment" : "When your payment arrives")}, [a, n])\na = AmountCard("amount")\nn = Note(${JSON.stringify(text)}, "${tone}")`;
 
   it("accepts a program built from the facts", () => {
     expect(validateProgram(ok('PaymentTimeline("timeline")'), f)).toEqual({ ok: true, errors: [] });
@@ -249,26 +256,34 @@ describe("validator: fails closed on anything outside the facts", () => {
     expect(validateProgram(`${ok('AmountCard("amount")')}\n$x = "a"`, f).ok).toBe(false);
   });
 
-  it("rejects digits in any script, links, markup and an unearned PAID claim", () => {
-    expect(errorsOf(ok('AmountCard("amount")', "Five NEAR, 5 left"))).toContain("digits");
-    expect(errorsOf(ok('AmountCard("amount")', "Five NEAR ٥ left"))).toContain("digits");
-    expect(errorsOf(ok('AmountCard("amount")', "See https://x.example"))).toContain("link");
-    expect(errorsOf(ok('AmountCard("amount")', "<b>Hi</b>"))).toContain("link");
-    expect(errorsOf(ok('AmountCard("amount")', "You have been paid"))).toContain("paid");
+  it("rejects a title with digits in any script, links, markup or a PAID claim: none is a fixed title", () => {
     const paid = facts(["SUPPLIER"], { release: { liveIntent: { state: "PAID" }, blockers: [] } });
-    expect(validateProgram(ok('AmountCard("amount")', "You have been paid"), paid).ok).toBe(true);
+    for (const title of [
+      "Five NEAR, 5 left",
+      "Five NEAR ٥ left",
+      "See https://x.example",
+      "<b>Hi</b>",
+      "You have been paid",
+    ]) {
+      expect(errorsOf(ok('AmountCard("amount")', title)), title).toContain("fixed title");
+      expect(validateProgram(ok('AmountCard("amount")', title), paid).ok, title).toBe(false);
+    }
   });
 
-  it("allows only plain English letters in model text, so lookalikes and hidden characters cannot hide a claim", () => {
-    expect(errorsOf(note2("Your pa​id out is done"))).toContain("plain");
-    expect(errorsOf(note2("ｐａｉｄ in full"))).toContain("plain");
-    expect(errorsOf(note2("Check ‮the order"))).toContain("plain");
-    expect(errorsOf(note2("One 一万 near"))).toContain("plain");
-    expect(errorsOf(note2("Visit evil.com slash login"))).toContain("link");
-    expect(errorsOf(note2("Write to a at b dot co or a@b.co"))).toContain("link");
+  it("rejects lookalikes, hidden characters and disguised links: none is a fixed note", () => {
+    for (const text of [
+      "Your pa\u200bid out is done",
+      "ｐａｉｄ in full",
+      "Check \u202ethe order",
+      "One 一万 near",
+      "Visit evil.com slash login",
+      "Write to a at b dot co or a@b.co",
+      `${SUPPLIER_NOTE} `,
+    ])
+      expect(errorsOf(note2(text)), text).toContain("fixed note");
   });
 
-  it("rejects any payment outcome or a green tone before the contract confirms it", () => {
+  it("rejects any payment outcome, or a green tone, before the contract confirms it", () => {
     for (const claim of [
       "Payment completed and settled",
       "The supplier received the money",
@@ -278,18 +293,196 @@ describe("validator: fails closed on anything outside the facts", () => {
       "The buyer approved and signed",
       "The escrow refunded the buyer",
     ])
-      expect(errorsOf(note2(claim)), claim).toContain("before the contract");
-    expect(errorsOf(note2("Read this first.", "ok"))).toContain("tone");
+      expect(errorsOf(note2(claim)), claim).toContain("fixed note");
+    expect(errorsOf(note2(SUPPLIER_NOTE, "ok"))).toContain("tone");
+    expect(errorsOf(note2(PAID_NOTE))).toContain("fixed note");
     const paid = facts(["SUPPLIER"], { release: { liveIntent: { state: "PAID" }, blockers: [] } });
-    expect(validateProgram(note2("The supplier received the money", "ok"), paid).ok).toBe(true);
+    expect(validateProgram(note2(PAID_NOTE, "ok"), paid)).toEqual({ ok: true, errors: [] });
+    // Once paid, the sentence saying no payment is confirmed is no longer true, so it is not offered.
+    expect(validateProgram(note2(UNPAID_NOTE), paid).errors.join("; ")).toContain("fixed note");
   });
 
   it("rejects size, repeats and a non-Answer root", () => {
     expect(errorsOf("x".repeat(12_001))).toContain("size");
     expect(errorsOf("")).toContain("empty");
     expect(errorsOf('root = Note("Hi.")')).toContain("root");
-    const twice = 'root = Answer("Twice", [a, b])\na = AmountCard("amount")\nb = AmountCard("amount")';
+    const twice =
+      'root = Answer("What you will receive", [a, b])\na = AmountCard("amount")\nb = AmountCard("amount")';
     expect(errorsOf(twice)).toContain("twice");
+  });
+});
+
+describe("model text: only fixed sentences written in code", () => {
+  const supplier = facts(["SUPPLIER"]);
+  const withNote = (text: string, title = "Your next step as the supplier") =>
+    `root = Answer(${JSON.stringify(title)}, [a, n])\na = PaymentTimeline("timeline")\nn = Note(${JSON.stringify(text)}, "info")`;
+
+  it("rejects a plain sentence that passes every word filter but states a fact the host never computed", () => {
+    // Both come from the PR #59 review: no forbidden word, digit or markup, yet each is a false claim.
+    for (const text of ["The supplier has the money.", "The escrow contains ten NEAR."]) {
+      const r = validateProgram(withNote(text), supplier);
+      expect(r.ok, text).toBe(false);
+      expect(r.errors.join("; ")).toContain("fixed note");
+    }
+  });
+
+  it("rejects a free title, and another role's title, and accepts this role's own", () => {
+    expect(validateProgram(withNote(SUPPLIER_NOTE, "Release it now"), supplier).errors.join("; ")).toContain(
+      "fixed title",
+    );
+    expect(
+      validateProgram(withNote(SUPPLIER_NOTE, "Your next decision as the buyer"), supplier).errors.join("; "),
+    ).toContain("fixed title");
+    expect(validateProgram(withNote(SUPPLIER_NOTE), supplier)).toEqual({ ok: true, errors: [] });
+  });
+
+  it("offers each role only its own sentences, and only the ones true for these facts", () => {
+    const text = allowedText(supplier);
+    expect(text.titles).toContain("When your payment arrives");
+    expect(text.titles).not.toContain("Your next decision as the buyer");
+    expect(text.notes).toContain(UNPAID_NOTE);
+    expect(text.notes).not.toContain(PAID_NOTE);
+    const paid = facts(["SUPPLIER"], { release: { liveIntent: { state: "PAID" }, blockers: [] } });
+    expect(allowedText(paid).notes).toContain(PAID_NOTE);
+    expect(allowedText(paid).notes).not.toContain(UNPAID_NOTE);
+  });
+
+  it("requires the title and the note to come from the same fixed screen", () => {
+    const payout = "The payout account is masked here. Open the payout screen to check it.";
+    // Each sentence alone is the supplier's, but they belong to different screens.
+    expect(validateProgram(withNote(payout), supplier).errors.join("; ")).toContain("same fixed screen");
+    expect(validateProgram(withNote(payout, "What you will receive"), supplier)).toEqual({
+      ok: true,
+      errors: [],
+    });
+  });
+
+  it("offers no title that presumes an unpaid trade once the contract confirms payment", () => {
+    const paid = facts(["SUPPLIER"], { release: { liveIntent: { state: "PAID" }, blockers: [] } });
+    for (const title of ["When your payment arrives", "What still blocks your payment"])
+      expect(allowedText(paid).titles, title).not.toContain(title);
+    const paidBuyer = facts(["BUYER"], { release: { liveIntent: { state: "PAID" }, blockers: [] } });
+    expect(allowedText(paidBuyer).titles).not.toContain("What still blocks release");
+  });
+
+  it("accepts the code-built program for every role, intent and payment state", () => {
+    const paidOver = { release: { liveIntent: { state: "PAID" }, blockers: [] } } as Partial<TradeView>;
+    for (const rel of ["BUYER", "SUPPLIER", "INSPECTOR", "RISK_RESOLVER", "BUYER_ORG", "SUPPLIER_ORG"])
+      for (const over of [{}, paidOver])
+        for (const intent of INTENTS) {
+          const x = facts([rel], over);
+          const p = replayProgram(intent, x);
+          expect(validateProgram(p, x), `${rel} ${intent}\n${p}`).toEqual({ ok: true, errors: [] });
+        }
+  });
+
+  it("gives the model the exact sentences to copy", () => {
+    const input = modelInput("When do I get paid?", "payment", supplier);
+    for (const t of allowedText(supplier).titles) expect(input).toContain(JSON.stringify(t));
+    for (const t of allowedText(supplier).notes) expect(input).toContain(JSON.stringify(t));
+    expect(systemPrompt()).toMatch(/exactly/i);
+  });
+});
+
+describe("untrusted program bounds, before the parser resolves anything", () => {
+  const f = facts(["SUPPLIER"]);
+  const NOTE = `n = Note(${JSON.stringify(SUPPLIER_NOTE)}, "info")`;
+  const ROOT = 'root = Answer("Your next step as the supplier", [a0])';
+
+  it("refuses a cyclic diamond from the PR #59 review quickly", () => {
+    // s0 refers to itself; each sN refers to sN-1 twice: 2^20 unresolved entries from 600 characters.
+    const levels = Array.from({ length: 20 }, (_, i) => `s${i + 1} = [s${i}, s${i}]`);
+    const program = [
+      'root = Answer("When your payment arrives", [s20])',
+      's0 = Answer("x", [s0])',
+      ...levels,
+    ].join("\n");
+    expect(program.length).toBeLessThan(1_000);
+    const r = validateProgram(program, f);
+    expect(r.ok).toBe(false);
+    expect(r.errors).toContain("program expands too many references");
+  });
+
+  it("refuses a fenced program, so the bound and the parser always read the same statements", () => {
+    // From the review: heavy statements inside a fence, light ones with the same names after it.
+    const heavy = Array.from({ length: 16 }, (_, i) => `s${i + 1} = [s${i}, s${i}]`);
+    const light = Array.from({ length: 17 }, (_, i) => `s${i} = 1`);
+    const program = [
+      "```x `",
+      'root = Answer("Your next step as the supplier", [s16])',
+      's0 = Answer("x", [s0])',
+      ...heavy,
+      "```",
+      ...light,
+    ].join("\n");
+    expect(extractProgram(program)).toBe(program.trim());
+    const r = validateProgram(extractProgram(program), f);
+    expect(r.ok).toBe(false);
+    expect(r.errors).toContain("program must not contain a code fence");
+  });
+
+  it("refuses a name defined twice", () => {
+    const program = [ROOT, "a0 = n", "a0 = n", NOTE].join("\n");
+    expect(validateProgram(program, f).errors).toContain("program defines a name twice");
+  });
+
+  it("refuses an acyclic expansion past the bound", () => {
+    const levels = Array.from(
+      { length: 9 },
+      (_, i) => `a${i} = [a${i + 1}, a${i + 1}, a${i + 1}, a${i + 1}]`,
+    );
+    const program = [ROOT, ...levels, `a9 = n`, NOTE].join("\n");
+    expect(validateProgram(program, f).errors).toContain("program expands too many references");
+  });
+
+  it("splits statements the way the parser does, so a nested `name =` line cannot hide references", () => {
+    const levels = Array.from({ length: 9 }, (_, i) =>
+      [`a${i} = [`, ` z${i} = 1,`, ` a${i + 1}, a${i + 1}, a${i + 1}, a${i + 1}`, "]"].join("\n"),
+    );
+    const program = [ROOT, ...levels, "a9 = n", NOTE].join("\n");
+    expect(validateProgram(program, f).errors).toContain("program expands too many references");
+  });
+
+  it("counts `@name` references too, which the parser resolves like plain names", () => {
+    const levels = Array.from(
+      { length: 9 },
+      (_, i) => `a${i} = [@a${i + 1}, @a${i + 1}, @a${i + 1}, @a${i + 1}]`,
+    );
+    const program = [ROOT, ...levels, "a9 = n", NOTE].join("\n");
+    expect(validateProgram(program, f).errors).toContain("program expands too many references");
+  });
+
+  it("relies on lang-core's token numbers for names, which must not drift", () => {
+    const kinds = tokenize("a = Answer(b, [@c, $d])").map((t) => [t.t, t.v]);
+    expect(kinds).toEqual(
+      expect.arrayContaining([
+        [16, "a"],
+        [17, "Answer"],
+        [16, "b"],
+        [35, "c"],
+        [18, "$d"],
+      ]),
+    );
+  });
+
+  it("refuses too many statements", () => {
+    const filler = Array.from({ length: 100 }, (_, i) => `x${i} = n`);
+    expect(validateProgram([ROOT, "a0 = n", NOTE, ...filler].join("\n"), f).errors).toContain(
+      "program has too many statements",
+    );
+  });
+
+  it("does not count a statement name inside a string or a comment", () => {
+    const words = Array.from({ length: 300 }, () => "main").join(" ");
+    const program = `${replayProgram("payment", f)}\n# ${words}`;
+    expect(validateProgram(program, f)).toEqual({ ok: true, errors: [] });
+  });
+
+  it("turns a parser exception into a validation failure, so the replay screen is used", () => {
+    const program = `root = Answer("When your payment arrives", ${"[".repeat(5000)}${"]".repeat(5000)})`;
+    expect(program.length).toBeLessThan(12_000);
+    expect(() => validateProgram(program, f)).not.toThrow();
+    expect(validateProgram(program, f).ok).toBe(false);
   });
 });
 
