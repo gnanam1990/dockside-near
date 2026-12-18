@@ -13,6 +13,7 @@ import {
   type TradeView,
   validateProgram,
 } from "@dockside/ask";
+import { isSafeModelEndpoint } from "@dockside/core";
 import { z } from "zod";
 
 /**
@@ -71,6 +72,8 @@ export function askConfigFromEnv(env: Record<string, string | undefined>): AskMo
 class ProviderError extends Error {}
 
 async function complete(cfg: AskModelConfig, system: string, user: string): Promise<string> {
+  // Refuse before any request is built, so the bearer credential never leaves in cleartext.
+  if (!isSafeModelEndpoint(cfg.baseUrl)) throw new ProviderError("provider endpoint must be https");
   const doFetch = cfg.fetch ?? fetch;
   let res: Response;
   try {

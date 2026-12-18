@@ -200,3 +200,54 @@ describe("M70: live mode against a fake OpenAI-compatible provider", () => {
     expect(sent.length).toBe(calls);
   });
 });
+
+describe("M70: a cleartext model endpoint never receives the credential", () => {
+  let a: ApiWorld;
+  const sent: string[] = [];
+  let baseUrl = "http://model.invalid/v1";
+  const fakeFetch: typeof fetch = async (input) => {
+    sent.push(String(input));
+    return new Response(
+      JSON.stringify({ choices: [{ message: { content: 'root = Answer("Hi", [n])\nn = Note("Hello.")' } }] }),
+      { status: 200 },
+    );
+  };
+  // The endpoint is read on every call, so one world covers both the refused and the loopback case.
+  const cfg: AskModelConfig = {
+    get baseUrl() {
+      return baseUrl;
+    },
+    model: "test-model",
+    apiKey: FAKE_CREDENTIAL,
+    fetch: fakeFetch,
+  };
+  beforeAll(async () => {
+    a = await apiWorld({ extra: () => ({ ask: cfg }) });
+  });
+  afterAll(async () => {
+    await a.close();
+  });
+  const ask = (who: Actor) => a.http(who, "POST", `/v1/trades/${a.w.c.t}/ask`, { question: Q });
+
+  it("answers with the replay program and makes no provider call", async () => {
+    for (const url of [
+      "http://model.invalid/v1",
+      "https://user:pw@model.invalid/v1",
+      "https://model.invalid/v1?k=1",
+    ]) {
+      baseUrl = url;
+      const res = await ask(a.actors.buyer);
+      expect(res.status, res.text).toBe(201);
+      expect(res.json.mode).toBe("replay");
+      expect(res.json.reason).toBe("PROVIDER_ERROR");
+    }
+    expect(sent).toEqual([]);
+  });
+
+  it("still reaches a plain-http provider on a loopback host", async () => {
+    baseUrl = "http://127.0.0.1:9/v1";
+    const res = await ask(a.actors.supplier);
+    expect(res.json.mode).toBe("live");
+    expect(sent).toEqual(["http://127.0.0.1:9/v1/chat/completions"]);
+  });
+});

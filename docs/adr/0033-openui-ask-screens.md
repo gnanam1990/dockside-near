@@ -30,7 +30,10 @@ generated part must not be able to compute a figure, claim a payment or press a 
 6. **Replay by default, live by opt-in.** Without `DOCKSIDE_ASK_MODEL_API_KEY` and `DOCKSIDE_ASK_MODEL_NAME` every
    answer is the code-built program. With them, the API calls an OpenAI-compatible endpoint once, validates the
    program with `createParser` plus Dockside's own fail-closed checks, and falls back to the code-built program on
-   any failure. Each principal has six live calls a minute, and the process sixty.
+   any failure. Each principal has six live calls a minute, and the process sixty. The three `DOCKSIDE_ASK_MODEL_*`
+   variables are part of the strict startup configuration: the credential is redacted from diagnostics, and
+   `DOCKSIDE_ASK_MODEL_BASE_URL` must be https (or http on a loopback host), else startup stops. The provider call
+   repeats that check, so the credential is never sent in cleartext.
 
 ## Alternatives considered
 

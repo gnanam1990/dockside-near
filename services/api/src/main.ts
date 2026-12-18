@@ -200,7 +200,12 @@ async function main(): Promise<void> {
   const cashOut = cashOutModule(config);
   const signer = await exportSigner(config, db);
   // Ask screens (M70): live only with DOCKSIDE_ASK_MODEL_API_KEY and DOCKSIDE_ASK_MODEL_NAME, else replay.
-  const ask = askConfigFromEnv(process.env);
+  // Read from the validated configuration, so the endpoint has already passed the https check.
+  const ask = askConfigFromEnv({
+    DOCKSIDE_ASK_MODEL_API_KEY: config.DOCKSIDE_ASK_MODEL_API_KEY,
+    DOCKSIDE_ASK_MODEL_NAME: config.DOCKSIDE_ASK_MODEL_NAME,
+    DOCKSIDE_ASK_MODEL_BASE_URL: config.DOCKSIDE_ASK_MODEL_BASE_URL,
+  });
   const log = (line: Record<string, unknown>) => process.stdout.write(`${JSON.stringify(line)}\n`);
   const server = hardenServer(
     createServer(

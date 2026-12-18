@@ -173,3 +173,17 @@ describe("M55 hosted profile", () => {
     expect(seen).not.toContain("leaky");
   });
 });
+
+describe("M70 Ask model settings on the hosted profile", () => {
+  it("give the Ask model settings to the API only, never to the worker", () => {
+    const ask = {
+      DOCKSIDE_ASK_MODEL_API_KEY: "not-real-hosted-ask-credential",
+      DOCKSIDE_ASK_MODEL_NAME: "test-model",
+      DOCKSIDE_ASK_MODEL_BASE_URL: "https://model.example/v1",
+    };
+    const p = resolve({ ...base, ...ask });
+    expect(p.apiEnv).toMatchObject(ask);
+    for (const k of Object.keys(ask)) expect(p.workerEnv[k]).toBeUndefined();
+    expect(JSON.stringify(p.workerEnv)).not.toContain("not-real-hosted-ask-credential");
+  });
+});

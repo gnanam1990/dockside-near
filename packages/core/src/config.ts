@@ -13,6 +13,30 @@ function isLoopback(hostname: string): boolean {
   return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
 }
 
+/**
+ * True when a model endpoint may receive a bearer credential: https, or http on a loopback host,
+ * with no user, password, query or fragment (which would carry a secret into logs and requests).
+ * False for anything unparseable.
+ */
+export function isSafeModelEndpoint(u: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(u);
+  } catch {
+    return false;
+  }
+  if (url.username !== "" || url.password !== "" || url.search !== "" || url.hash !== "") return false;
+  return url.protocol === "https:" || (url.protocol === "http:" && isLoopback(url.hostname));
+}
+
+/** A trimmed optional string; blank or whitespace-only means unset. */
+const optionalText = () =>
+  z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => (v === "" ? undefined : v));
+
 const schema = z
   .object({
     DOCKSIDE_DB_PATH: z.string().min(1).default(".data/dockside.sqlite"),
@@ -159,6 +183,17 @@ const schema = z
      * `near-testnet` is accepted only together with a loopback DOCKSIDE_ONE_CLICK_URL (a simulator).
      */
     DOCKSIDE_ONE_CLICK_NEAR_NETWORK: z.enum(NETWORKS).default("near-mainnet"),
+    /**
+     * M70 Ask screens. Live mode needs both the model credential and the model name; without them
+     * every answer is the code-built replay program. The credential is redacted from diagnostics.
+     */
+    DOCKSIDE_ASK_MODEL_API_KEY: optionalText(),
+    DOCKSIDE_ASK_MODEL_NAME: optionalText(),
+    /** OpenAI-compatible endpoint for Ask (Thesys when unset). See isSafeModelEndpoint. */
+    DOCKSIDE_ASK_MODEL_BASE_URL: optionalText().refine(
+      (u) => u === undefined || isSafeModelEndpoint(u),
+      "Ask model endpoint must be https, or http on a loopback host, with no user, query or fragment",
+    ),
   })
   .strict();
 
@@ -202,7 +237,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): D
 }
 
 /** Names of configuration keys that hold secrets; redacted from any diagnostic output. */
-export const SECRET_CONFIG_KEYS: readonly string[] = [];
+export const SECRET_CONFIG_KEYS: readonly string[] = ["DOCKSIDE_ASK_MODEL_API_KEY"];
 
 export function redactConfig(c: DocksideConfig): Record<string, unknown> {
   const out: Record<string, unknown> = {};
