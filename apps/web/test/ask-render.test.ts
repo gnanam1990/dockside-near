@@ -117,6 +117,11 @@ describe("M70 Ask renderers", () => {
     expect(paid).toContain('data-release-state="positive"');
     expect(paid).toContain("Paid, confirmed by the contract");
     expect(paid).not.toMatch(/<button/);
+    const clear = render(["SUPPLIER"], "Where is my payment?", {
+      release: { liveIntent: null, blockers: [] },
+    });
+    expect(clear).toContain('data-release-state="neutral"');
+    expect(clear).toContain("Not paid yet, nothing blocks release");
   });
 
   it("marks the first unfinished payment step as the current one", () => {

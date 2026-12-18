@@ -13,6 +13,7 @@ The spec takes every role, question and width; a representative subset is commit
 To take them again:
 
 ```sh
+pnpm run build && pnpm run contract:build   # from the repository root: workspace packages and the escrow wasm
 cd apps/web && pnpm exec vite build
 DOCKSIDE_UI_SHOTS=../../docs/ui/after pnpm exec playwright test e2e/ask-shots.spec.ts
 ```

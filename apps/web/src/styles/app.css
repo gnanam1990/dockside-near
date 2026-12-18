@@ -2022,6 +2022,8 @@ textarea {
 }
 .ask-hero__meta .status {
   font-size: var(--text-sm);
+  /* The badge has its own light fill; the neutral tone takes body text, the others their status colour. */
+  color: var(--text-primary);
 }
 .ask-hero__trade {
   min-width: 0;

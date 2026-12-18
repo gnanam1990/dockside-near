@@ -795,7 +795,7 @@ function TimelineTab() {
 
 /* ------------------------------- workspace ------------------------------- */
 
-function TabBody({ tab }: { tab: TradeTab }) {
+function TabBody({ tab, tradeId }: { tab: TradeTab; tradeId: string }) {
   switch (tab) {
     case "overview":
       return <OverviewTab />;
@@ -812,7 +812,8 @@ function TabBody({ tab }: { tab: TradeTab }) {
     case "timeline":
       return <TimelineTab />;
     case "ask":
-      return <AskTab />;
+      // Keyed by trade: an answer, a retry or a late reply never crosses to another trade.
+      return <AskTab key={tradeId} />;
   }
 }
 
@@ -934,7 +935,7 @@ export function TradeWorkspaceScreen({ tradeId, tab }: { tradeId: string; tab: s
               </Callout>
             ) : null}
             <AuthorityRevisionCallout onAgreementTab={tb === "agreement"} />
-            <TabBody tab={tb} />
+            <TabBody tab={tb} tradeId={tradeId} />
           </TradeContext.Provider>
         ) : null}
       </section>

@@ -3,7 +3,7 @@ import { Renderer } from "@openuidev/react-lang";
 import { type FormEvent, useState } from "react";
 import { StatusIcon, UiIcon } from "../../components/Icon";
 import { FailureState } from "../../components/States";
-import type { ApiOutcome } from "../../lib/api/client";
+import type { ApiFailure, ApiOutcome } from "../../lib/api/client";
 import type { AskAnswer } from "../../lib/api/trade";
 import { AskFactsContext, askLibrary } from "./ask-library";
 import { useTrade } from "./common";
@@ -31,6 +31,14 @@ const REASON_TEXT: Record<NonNullable<AskAnswer["reason"]>, string> = {
 };
 
 const COUNTER_FROM = 400;
+
+/** A refusal of the session or of this trade (not an outage): keep no earlier answer on screen. */
+function refusesAccess(f: ApiFailure): boolean {
+  return (
+    f.kind === "no-session" ||
+    (f.kind === "http" && (f.status === 401 || f.status === 403 || f.status === 404))
+  );
+}
 
 function ModeBadge({ a }: { a: AskAnswer }) {
   if (a.mode === "live")
@@ -118,9 +126,17 @@ export function AskTab() {
     setAsked(text);
     setPending(true);
     try {
-      const o = await t.api.ask(t.tradeId, text);
+      let o: ApiOutcome<AskAnswer>;
+      try {
+        o = await t.api.ask(t.tradeId, text);
+      } catch (e) {
+        // A request that throws (for example while proving the session) is a failed answer too.
+        o = { ok: false, error: { kind: "network", message: (e as Error).message }, receivedAt: Date.now() };
+      }
       setOutcome(o);
       if (o.ok) setLast({ asked: text, data: o.data, receivedAt: o.receivedAt });
+      // Once access is refused, the last answer's trade facts are no longer shown.
+      else if (refusesAccess(o.error)) setLast(null);
     } finally {
       setPending(false);
     }
