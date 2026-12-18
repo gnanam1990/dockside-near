@@ -60,6 +60,13 @@ const WORKER_ONLY: readonly string[] = [
   "DOCKSIDE_WORKER_INTERVAL_MS",
 ];
 
+/** Settings only the API receives: the Ask model credential stays out of the worker's environment. */
+const API_ONLY: readonly string[] = [
+  "DOCKSIDE_ASK_MODEL_API_KEY",
+  "DOCKSIDE_ASK_MODEL_NAME",
+  "DOCKSIDE_ASK_MODEL_BASE_URL",
+];
+
 /** A hosted deployment always talks to a chain, so these have no default. */
 const REQUIRED: readonly string[] = [
   "DOCKSIDE_ESCROW_CONTRACT_ID",
@@ -139,7 +146,8 @@ export function resolveHostedProfile(
     DOCKSIDE_DB_PATH: join(dataDir, "dockside.sqlite"),
     DOCKSIDE_OBJECT_STORE_DIR: join(dataDir, "objects"),
   };
-  for (const [k, v] of Object.entries(operator)) if (!WORKER_ONLY.includes(k)) shared[k] = v;
+  for (const [k, v] of Object.entries(operator))
+    if (!WORKER_ONLY.includes(k) && !API_ONLY.includes(k)) shared[k] = v;
 
   const apiEnv: Record<string, string> = {
     ...shared,
@@ -147,6 +155,10 @@ export function resolveHostedProfile(
     DOCKSIDE_PORT: String(apiPort),
     DOCKSIDE_AUDIT_EXPORT_KEY_FILE: keyFiles.auditExport,
   };
+  for (const k of API_ONLY) {
+    const v = operator[k];
+    if (v !== undefined) apiEnv[k] = v;
+  }
   const workerEnv: Record<string, string> = {
     ...shared,
     DOCKSIDE_RELAY_PORT: String(relayPort),

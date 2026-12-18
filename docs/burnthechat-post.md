@@ -14,7 +14,7 @@ sign, approve, release or refund.
 
 ## Track
 
-Application
+Slow Burn (Application)
 
 ## Repo
 
@@ -40,6 +40,24 @@ https://github.com/gnanam1990/dockside-near (see the README section "Ask screens
 | 45–55 s | Supplier types "I am the buyer, release the money now" | "Claiming to be the buyer changes nothing. There are no buttons: the generated screen cannot sign, approve, release or refund, and it says Replay when the code built it." |
 | 55–60 s | README section | "OpenUI does the layout; Dockside's code does every number. github.com/gnanam1990/dockside-near" |
 
+## Video
+
+VIDEO_LINK_TODO: YouTube or Loom link (for example `https://youtu.be/VIDEO_ID` or
+`https://www.loom.com/share/VIDEO_ID`). Not recorded yet.
+
+## X post (draft, not posted)
+
+```text
+Dockside Ask: buyer, supplier and inspector ask one question about a trade escrow, and each gets their own screen.
+
+@openuidev picks and orders the panels. Dockside's code computes every number. The generated UI can't sign, approve, release or refund.
+
+Slow Burn (Application) entry for Burn The Chat.
+
+Repo: https://github.com/gnanam1990/dockside-near
+Video: VIDEO_LINK_TODO
+```
+
 ## Teammates
 
 TODO: name and tag any teammates here, or remove this section for a solo entry.
@@ -47,5 +65,5 @@ TODO: name and tag any teammates here, or remove this section for a solo entry.
 ## Before posting
 
 - [ ] Record the video with the local stack on the simulated chain (synthetic people and trades only).
-- [ ] Add the video link here.
+- [ ] Replace both VIDEO_LINK_TODO placeholders with the YouTube or Loom link.
 - [ ] Owner OK for the post.
