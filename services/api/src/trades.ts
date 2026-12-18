@@ -40,8 +40,9 @@ import type { ReleaseService } from "@dockside/release";
 import { AuditLog } from "@dockside/store";
 import { z } from "zod";
 import type { AppDeps } from "./app.js";
+import { AskService, askBody } from "./ask.js";
 import type { AssetRecoveryModule } from "./assets.js";
-import { type AuditExport, buildAuditExport } from "./export.js";
+import { type AuditExport, buildAuditExport, maskAccount } from "./export.js";
 import { signAuditExport } from "./export-signing.js";
 import { receiptFacts, receiptPdf, signPaymentReceipt } from "./receipt.js";
 import { registerOwnedPolicy } from "./settings.js";
@@ -397,6 +398,8 @@ export function tradeRoutes(d: AppDeps): Route[] {
       payload: {},
     });
   const authority = (): AuthorityService => d.authority;
+  // M70: one Ask service per process (model settings and the live-call budget).
+  const asker = new AskService(d.ask, () => d.clock.now(), d.log);
   // Key rebinding (M14): only the bound buyer approver or supplier signer principal, checked
   // before any trade state is read; the key check follows once the successor is known. Audited.
   const requirePartyPrincipal = (ctx: AuthContext, t: TradeTerms): void => {
@@ -487,6 +490,16 @@ export function tradeRoutes(d: AppDeps): Route[] {
       const c = must(ctx);
       const m = mods(d);
       return tradeProjection(d, m, c, loadTrade(m, c, params["id"] as string));
+    }),
+    // M70 (Burn The Chat): a role-aware answer screen over the same projection. Read-only: the
+    // role comes from the session's relation to the trade, never from the question.
+    r("POST", "/v1/trades/:id/ask", true, askBody, async ({ ctx, params, body }) => {
+      const c = must(ctx);
+      const m = mods(d);
+      const t = loadTrade(m, c, params["id"] as string);
+      const view = await tradeProjection(d, m, c, t);
+      const question = (body as { question: string }).question;
+      return asker.answer(c.principal.id, question, view, maskAccount(t.payout.destination));
     }),
     r("POST", "/v1/trades/:id/sync", true, empty, async ({ ctx, params }) => {
       const c = must(ctx);

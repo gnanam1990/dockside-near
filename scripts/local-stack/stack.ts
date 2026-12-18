@@ -32,6 +32,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  askConfigFromEnv,
   claimPolicyOwnership,
   createApp,
   type ExportKeySigner,
@@ -523,7 +524,8 @@ async function main(): Promise<void> {
   });
   worker.start();
 
-  /* The API itself. */
+  /* The API itself. Ask screens (M70) stay in replay mode unless DOCKSIDE_ASK_MODEL_* is set. */
+  const ask = askConfigFromEnv(env);
   const api = hardenServer(
     createServer(
       createApp({
@@ -537,6 +539,7 @@ async function main(): Promise<void> {
         // NEAR account ownership checks and the RPC connection test use the same simulated chain (M17).
         chain: { rpc: rpc(), tx: new NearTxClient(rpc()) },
         exportSigner,
+        ...(ask ? { ask } : {}),
         oneClick: new BlockedOneClickAdapter(),
         // Supplier cash-out (M52): read-only 1Click client and read-only chain access.
         ...(config.DOCKSIDE_ONE_CLICK_URL

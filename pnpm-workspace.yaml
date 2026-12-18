@@ -2,3 +2,6 @@ packages:
   - "packages/*"
   - "services/*"
   - "apps/*"
+ignoredBuiltDependencies:
+  # OpenUI lang-core ships a telemetry postinstall; it is not needed to build or run.
+  - "@openuidev/lang-core"

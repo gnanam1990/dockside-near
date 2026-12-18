@@ -14,6 +14,7 @@
     { "path": "../../packages/payout" },
     { "path": "../../packages/evidence" },
     { "path": "../../packages/release" },
-    { "path": "../../packages/journal" }
+    { "path": "../../packages/journal" },
+    { "path": "../../packages/ask" }
   ]
 }

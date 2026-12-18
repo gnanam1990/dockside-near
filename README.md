@@ -172,6 +172,67 @@ Needs Node 22 (`>=22.13 <23`), pnpm 10, git and Rust stable with the wasm target
    `{"ready":true,"schemaVersion":10,"network":"near-testnet","fundedPayouts":"BLOCKED"}`. PowerShell variants, the control port for invitations
    and the testnet run on your own accounts: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#run-it-locally).
 
+## Ask screens (OpenUI, Burn The Chat)
+
+Each trade has an **Ask** tab. A buyer, a supplier or an inspector types a question ("What should I do next?",
+"Where is my payment?") and gets a small screen built for their role on that trade, not a chat reply.
+
+**What OpenUI does here.** The screen is an [OpenUI](https://www.openui.com) program: a model (or, without one, code)
+picks and orders panels from a fixed library of eight (`RoleSummary`, `ReleaseStatus`, `InspectionResult`,
+`PaymentTimeline`, `HoldNotice`, `AmountCard`, `NextStep`, `Note`), and the browser renders it with OpenUI's
+`<Renderer isStreaming={false}>`. The same question gives each role a different screen: the buyer sees the release
+conditions and a link to sign the approval, the supplier sees the payment timeline and the masked payout account, the
+inspector sees the inspection decision and the evidence link.
+
+**What it does not do.** Existing code computes every fact: `POST /v1/trades/:id/ask` reads the same projection as
+`GET /v1/trades/:id` and builds the facts in [`packages/ask`](packages/ask/src/facts.ts). A program only carries
+references such as `ReleaseStatus("release")`; the browser looks every figure, state and account up in those facts.
+
+- The role comes from the session's relation to the trade (`relationsOf`), never from the question.
+- The library has no actions and no buttons. `NextStep` is a link to an existing tab (Release, Evidence, Payout,
+  Overview), where the person signs for themselves. Nothing on the Ask tab signs, approves, releases or refunds.
+- PAID shows only when the projection says so (a `PAID` release intent or release operation). Payout accounts are
+  shown masked (`acct_…`, the audit export's mask).
+- The server checks every program with OpenUI's `createParser` and then fails closed: unknown components, ids or
+  next steps, actions, `Query`/`Mutation`/`$state`, repeats, and size limits (12,000 characters, 40 nodes, depth 6).
+  The model's own text (one title, one note) must be plain English letters and basic punctuation, with no digits,
+  links, domains or markup, and before the contract confirms a payment it may not say paid, sent, received,
+  released, settled, refunded, approved or signed, or use the green tone. A failed program is replaced by the
+  code-built one.
+- The model gets the role, reference ids, reason and blocker codes and states only: no amounts, accounts, principal
+  ids or free text. The question is fenced as `<untrusted>`.
+- **Replay mode needs no key** and is the default. Every replay answer is labelled "Replay" with its reason.
+
+**Run it.**
+
+```sh
+pnpm run build && pnpm run contract:build && pnpm run web:build
+pnpm --filter @dockside/web exec playwright test e2e/ask.spec.ts   # 3 passed: three roles, three screens
+```
+
+Or open the app yourself (step 3 above), sign in as each role, open a trade and choose the **Ask** tab. For live
+mode, start the stack or the API with an OpenAI-compatible endpoint (Thesys by default):
+
+```sh
+DOCKSIDE_ASK_MODEL_API_KEY=… DOCKSIDE_ASK_MODEL_NAME=… DOCKSIDE_ASK_MODEL_BASE_URL=https://api.thesys.dev/v1 \
+  DOCKSIDE_ORIGIN=http://127.0.0.1:4391 pnpm run stack
+```
+
+**Limits.**
+
+- Live mode was tested against a fake provider only; no real model has produced a Dockside screen yet.
+- Version 1 does not stream: the route table returns JSON, so the answer arrives whole as `{program, facts}`.
+- The replay screen is chosen by keywords in the question, in English only.
+- Each principal gets six live calls a minute and the whole process sixty; beyond that, and whenever the model
+  fails, the answer is the replay screen. The budget is in memory and resets on restart.
+- Hold and inspection reason codes (`[A-Z0-9_]`, written by the inspector or risk resolver) reach the model as
+  data. A hostile code can at most produce a program that the validator rejects.
+- OpenUI's lang-core contains opt-in PostHog telemetry. Dockside never sets `OPENUI_RUNTIME_TELEMETRY_ENABLED`, the
+  install script is not run (`ignoredBuiltDependencies`), and the web CSP (`connect-src 'self'`) would block it.
+- The web bundle grew by the OpenUI runtime (Vite warns about a chunk over 500 kB).
+- Like the rest of the app, the Ask tab ran only against the **simulated** chain. Design notes:
+  [ADR-0033](docs/adr/0033-openui-ask-screens.md).
+
 ## Features
 
 Each merged module, one line. "Owner" marks a step that needs the repository owner's keys and is not done.

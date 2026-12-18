@@ -20,6 +20,7 @@ import {
 } from "../lib/api/trade";
 import { formatAge, formatUtc } from "../lib/format";
 import { describeStatus } from "../lib/status";
+import { AskTab } from "./trade/Ask";
 import { AuthorityRevisionCallout } from "./trade/Authority";
 import { CashOut } from "./trade/CashOut";
 import { BlockerList, Near, Section, TradeContext, type TradeCtx, useTrade } from "./trade/common";
@@ -38,6 +39,7 @@ const TAB_LABEL: Record<TradeTab, string> = {
   payout: "Payout",
   refund: "Refund",
   timeline: "Timeline",
+  ask: "Ask",
 };
 
 const TAB_PROMISE: Record<TradeTab, string> = {
@@ -51,6 +53,7 @@ const TAB_PROMISE: Record<TradeTab, string> = {
   refund:
     "Original-funder deposits, the signed refund policy, refund and cancellation eligibility, timelocks, conflicts and outcome.",
   timeline: "Append-only event history as a table, and the checksummed audit export.",
+  ask: "Ask a question about this trade. OpenUI picks the screen for your role; every figure comes from the trade projection, and nothing here signs, approves, releases or refunds.",
 };
 
 const RELATION_LABEL: Record<Relation, string> = {
@@ -808,6 +811,8 @@ function TabBody({ tab }: { tab: TradeTab }) {
       return <RefundTab />;
     case "timeline":
       return <TimelineTab />;
+    case "ask":
+      return <AskTab />;
   }
 }
 

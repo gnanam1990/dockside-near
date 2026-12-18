@@ -1,3 +1,4 @@
+import type { AskFacts, AskRole } from "@dockside/ask";
 import type { TypedJson } from "../canonical";
 import type { ApiOutcome, DocksideClient } from "./client";
 import { ENDPOINTS, type EndpointId } from "./endpoints";
@@ -7,6 +8,17 @@ import type { BindingStatus, ServiceScope } from "./types";
  * Wire types of the M07/M08 trade routes (services/api/src/trades.ts). The UI only renders
  * these values; it never derives trade, evidence, hold, release or payout state from them.
  */
+
+/** M70 Ask answer (services/api/src/ask.ts): an OpenUI program plus the facts it refers to. */
+export interface AskAnswer {
+  readonly mode: "live" | "replay";
+  readonly reason: "NO_MODEL_CONFIGURED" | "RATE_LIMITED" | "PROVIDER_ERROR" | "INVALID_PROGRAM" | null;
+  readonly intent: string;
+  readonly role: AskRole;
+  readonly program: string;
+  readonly facts: AskFacts;
+  readonly factsDigest: string;
+}
 
 export interface PartyRef {
   readonly organizationId: string;
@@ -803,6 +815,10 @@ export class TradeApi {
   }
   get(tradeId: string) {
     return this.call<TradeProjection>("getTrade", { params: { id: tradeId } });
+  }
+  /** M70: a read-only answer screen for this session's role on the trade. */
+  ask(tradeId: string, question: string) {
+    return this.call<AskAnswer>("askTrade", { params: { id: tradeId }, body: { question } });
   }
   sync(tradeId: string) {
     return this.call<{ blockers: string[] }>("syncTrade", { params: { id: tradeId }, body: {} });
