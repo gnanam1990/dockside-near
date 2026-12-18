@@ -19,11 +19,7 @@ export const MAX_NOTE_CHARS = 180;
 export const MAX_BLOCKS = 5;
 
 export const noteProps = z.object({
-  text: z
-    .string()
-    .describe(
-      "One plain sentence for this person, at most 180 characters, no digits, amounts, names or links",
-    ),
+  text: z.string().describe("The note of the chosen entry in the request's texts list, copied exactly"),
   tone: z.enum(NOTE_TONES).optional().describe("info, warn or ok"),
 });
 
@@ -59,7 +55,7 @@ export const nextStepProps = z.object({
 
 export const DESCRIPTIONS = {
   Answer: "The single root of an answer. Holds one to five blocks in reading order, the most useful first.",
-  Note: "One short sentence of guidance for this person. Never repeats figures, states or names.",
+  Note: "One fixed sentence of guidance, copied exactly from the request. Never repeats figures, states or names.",
   RoleSummary: "Who this person is on the trade, what they may do and what Dockside never does for them.",
   ReleaseStatus: "Whether the escrow can release now, and each condition that still blocks it.",
   InspectionResult: "The named inspector's signed decision and its reason codes, or that none is signed yet.",
@@ -119,9 +115,7 @@ const NoteSpec = defineComponent({
 });
 
 export const answerProps = z.object({
-  title: z
-    .string()
-    .describe("Short heading for this person's answer: plain words, no digits, names or amounts"),
+  title: z.string().describe("The title of the chosen entry in the request's texts list, copied exactly"),
   blocks: z
     .array(
       z.union([

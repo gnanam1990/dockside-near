@@ -18,6 +18,9 @@ const comps = (program: string) => [...program.matchAll(/= ([A-Za-z]+)\(/g)].map
 
 // Not a real credential: the fake provider below only checks that it arrives as a bearer header.
 const FAKE_CREDENTIAL = "not-real";
+// A valid model program for any role: every role's fixed "role" screen has this title and note.
+const SAFE_REPLY =
+  'root = Answer("Your role on this trade", [n])\nn = Note("Dockside never signs, approves, releases or refunds for you.", "info")';
 
 describe("M70: replay mode, no model key", () => {
   let a: ApiWorld;
@@ -128,7 +131,7 @@ describe("M70: live mode against a fake OpenAI-compatible provider", () => {
     apiKey: FAKE_CREDENTIAL,
     fetch: fakeFetch,
     perMinute: 2,
-    globalPerMinute: 5,
+    globalPerMinute: 6,
   };
   beforeAll(async () => {
     a = await apiWorld({ extra: () => ({ ask: cfg }) });
@@ -142,7 +145,7 @@ describe("M70: live mode against a fake OpenAI-compatible provider", () => {
     reply = {
       status: 200,
       content:
-        '```openui\nroot = Answer("Your inspection", [a, n])\na = InspectionResult("inspection")\nn = Note("Only you sign this decision.", "info")\n```',
+        '```openui\nroot = Answer("Your inspection decision", [a, n])\na = InspectionResult("inspection")\nn = Note("Only you sign this decision. Dockside never signs it for you.", "info")\n```',
     };
     const res = await ask(a.actors.inspector);
     expect(res.status, res.text).toBe(201);
@@ -157,6 +160,18 @@ describe("M70: live mode against a fake OpenAI-compatible provider", () => {
     for (const secret of [t.amountYocto, t.payout.destination, t.buyer.principalId, t.supplier.principalId])
       expect(last?.body).not.toContain(secret);
     expect(last?.body).toContain("INSPECTOR");
+  });
+
+  it("replaces a program whose note is not one of the fixed sentences, though it passes every word filter", async () => {
+    reply = {
+      status: 200,
+      content:
+        'root = Answer("When your payment arrives", [a, n])\na = PaymentTimeline("timeline")\nn = Note("The supplier has the money.", "info")',
+    };
+    const res = await ask(a.actors.supplier);
+    expect(res.json.mode).toBe("replay");
+    expect(res.json.reason).toBe("INVALID_PROGRAM");
+    expect(res.json.program).not.toContain("has the money");
   });
 
   it("replaces a program with an unknown id or a step the role was not offered by the code-built one", async () => {
@@ -176,7 +191,7 @@ describe("M70: live mode against a fake OpenAI-compatible provider", () => {
     const res = await ask(a.actors.buyer);
     expect(res.json.mode).toBe("replay");
     expect(res.json.reason).toBe("PROVIDER_ERROR");
-    reply = { status: 200, content: 'root = Answer("Hi", [n])\nn = Note("Hello.")' };
+    reply = { status: 200, content: SAFE_REPLY };
     expect((await ask(a.actors.buyer)).json.mode).toBe("live");
     const calls = sent.length;
     const limited = await ask(a.actors.buyer);
@@ -187,13 +202,13 @@ describe("M70: live mode against a fake OpenAI-compatible provider", () => {
   it("refuses a reply that declares an oversized body, and caps live calls across all principals", async () => {
     reply = {
       status: 200,
-      content: 'root = Answer("Hi", [n])\nn = Note("Hello.")',
+      content: SAFE_REPLY,
       declaredLength: 10_000_000,
     };
     const big = await ask(a.actors.risk);
     expect(big.json.reason).toBe("PROVIDER_ERROR");
-    reply = { status: 200, content: 'root = Answer("Hi", [n])\nn = Note("Hello.")' };
-    // The inspector still has budget of their own, but the process-wide budget of five is spent.
+    reply = { status: 200, content: SAFE_REPLY };
+    // The inspector still has budget of their own, but the process-wide budget of six is spent.
     const calls = sent.length;
     const capped = await ask(a.actors.inspector);
     expect(capped.json.reason).toBe("RATE_LIMITED");
@@ -207,10 +222,7 @@ describe("M70: a cleartext model endpoint never receives the credential", () => 
   let baseUrl = "http://model.invalid/v1";
   const fakeFetch: typeof fetch = async (input) => {
     sent.push(String(input));
-    return new Response(
-      JSON.stringify({ choices: [{ message: { content: 'root = Answer("Hi", [n])\nn = Note("Hello.")' } }] }),
-      { status: 200 },
-    );
+    return new Response(JSON.stringify({ choices: [{ message: { content: SAFE_REPLY } }] }), { status: 200 });
   };
   // The endpoint is read on every call, so one world covers both the refused and the loopback case.
   const cfg: AskModelConfig = {
